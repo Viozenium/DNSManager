@@ -1,3 +1,5 @@
+import os
+import platform
 import sys
 import tkinter as tk
 from tkinter import messagebox
@@ -19,6 +21,12 @@ PAGE_MAP = {
 }
 
 
+def _asset(name: str) -> str:
+    # Nell'eseguibile PyInstaller estrae i file in una cartella temporanea (_MEIPASS)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(getattr(sys, "_MEIPASS", root), "assets", name)
+
+
 class DNSManagerApp(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -32,6 +40,7 @@ class DNSManagerApp(tk.Tk):
         self.dns_busy = False
 
         self.title("DNS Manager")
+        self._set_icon()
         self.geometry("960x600")
         self.minsize(880, 560)
         self.configure(bg=self.t["sidebar"])
@@ -43,6 +52,17 @@ class DNSManagerApp(tk.Tk):
         self._content.pack(side="right", fill="both", expand=True)
 
         self._navigate("apply")
+
+    def _set_icon(self):
+        """Icona della finestra principale e di tutte quelle secondarie."""
+        try:
+            if platform.system() == "Windows":
+                self.iconbitmap(default=_asset("icon.ico"))
+            else:
+                self._icon = tk.PhotoImage(file=_asset("icon.png"))
+                self.iconphoto(True, self._icon)
+        except tk.TclError:
+            pass  # senza icona l'app funziona comunque
 
     def report_callback_exception(self, exc, val, tb):
         # Nell'eseguibile non c'è una console: senza questo gli errori sarebbero invisibili
