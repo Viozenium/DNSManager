@@ -1,4 +1,6 @@
+import sys
 import tkinter as tk
+from tkinter import messagebox
 
 from themes import THEMES
 from config.manager import ConfigManager
@@ -23,14 +25,15 @@ class DNSManagerApp(tk.Tk):
         self.cfg = ConfigManager()
         if self.cfg.theme not in THEMES:
             self.cfg.theme = "dark"
-            self.cfg.save()
         self.t = THEMES[self.cfg.theme]
         self._active_page = "apply"
         self._info_win = None
+        self.page = None
+        self.dns_busy = False
 
         self.title("DNS Manager")
         self.geometry("960x600")
-        self.minsize(820, 520)
+        self.minsize(880, 560)
         self.configure(bg=self.t["sidebar"])
 
         self._sidebar = Sidebar(self, self.t, self._navigate, self._open_info)
@@ -40,6 +43,12 @@ class DNSManagerApp(tk.Tk):
         self._content.pack(side="right", fill="both", expand=True)
 
         self._navigate("apply")
+
+    def report_callback_exception(self, exc, val, tb):
+        # Nell'eseguibile non c'è una console: senza questo gli errori sarebbero invisibili
+        if sys.stderr:
+            super().report_callback_exception(exc, val, tb)
+        messagebox.showerror("Errore", str(val) or exc.__name__, parent=self)
 
     # --------------------------------------------------------------------
     # Info
@@ -58,10 +67,10 @@ class DNSManagerApp(tk.Tk):
         self._sidebar.set_active(key)
         for w in self._content.winfo_children():
             w.destroy()
-        page = PAGE_MAP[key](
+        self.page = PAGE_MAP[key](
             self._content, self.t, self.cfg, refresh_cb=self._on_refresh
         )
-        page.pack(fill="both", expand=True)
+        self.page.pack(fill="both", expand=True)
 
     def _on_refresh(self, new_theme: str | None = None):
         if new_theme:
@@ -74,6 +83,7 @@ class DNSManagerApp(tk.Tk):
             self.configure(bg=self.t["sidebar"])
             self._sidebar.destroy()
             self._sidebar = Sidebar(self, self.t, self._navigate, self._open_info)
-            self._sidebar.pack(side="left", fill="y")
+            # "before": se lo spazio manca deve restringersi il contenuto, non la sidebar
+            self._sidebar.pack(side="left", fill="y", before=self._content)
             self._content.configure(bg=self.t["bg"])
         self._navigate(self._active_page)

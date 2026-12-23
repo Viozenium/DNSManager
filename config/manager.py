@@ -1,7 +1,9 @@
+import copy
 import json
 import os
 import platform
 import shutil
+import sys
 
 
 def _config_dir() -> str:
@@ -35,35 +37,101 @@ DEFAULT_CONFIG = {
 }
 
 
+def _legacy_config_files() -> list:
+    """Posizioni usate fino alla v1.0.3: cartella di avvio e cartella dell'app."""
+    if getattr(sys, "frozen", False):
+        app_dir = os.path.dirname(sys.executable)
+    else:
+        app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return [os.path.join(app_dir, "config.json"), os.path.join(os.getcwd(), "config.json")]
+
+
+def _read_json(path: str):
+    # utf-8-sig accetta anche i file salvati con BOM (es. dal Blocco note)
+    with open(path, "r", encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+def _clean_entry(entry) -> dict | None:
+    """Normalizza una voce della lista DNS; None se è inutilizzabile."""
+    if not isinstance(entry, dict) or not entry.get("name") or not entry.get("primary"):
+        return None
+    return {key: str(entry.get(key) or "") for key in ("name", "primary", "secondary")}
+
+
+def _sanitize(raw) -> tuple:
+    """Restituisce (config utilizzabile, True se qualcosa è stato scartato)."""
+    data = copy.deepcopy(DEFAULT_CONFIG)
+    if not isinstance(raw, dict):
+        return data, True
+    damaged = False
+    if "theme" in raw:
+        if isinstance(raw["theme"], str):
+            data["theme"] = raw["theme"]
+        else:
+            damaged = True
+    if "dns_list" in raw:
+        if isinstance(raw["dns_list"], list):
+            entries = [_clean_entry(e) for e in raw["dns_list"]]
+            data["dns_list"] = [e for e in entries if e]
+            damaged = damaged or None in entries
+        else:
+            damaged = True
+    return data, damaged
+
+
 class ConfigManager:
     def __init__(self):
-        self._data = self._load()
+        is_new = not os.path.exists(CONFIG_FILE)
+        self._data = self._load_legacy() if is_new else self._load()
+        if is_new:
+            try:
+                self.save()
+            except OSError:
+                pass  # l'app resta utilizzabile anche se la cartella non è scrivibile
 
     # --------------------------------------------------------------------
-    # I/O 
+    # I/O
 
     def _load(self) -> dict:
-        if os.path.exists(CONFIG_FILE):
+        try:
+            data, damaged = _sanitize(_read_json(CONFIG_FILE))
+        except (OSError, ValueError):
+            data, damaged = copy.deepcopy(DEFAULT_CONFIG), True
+        if damaged:
             try:
-                with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                try:
-                    shutil.copy(CONFIG_FILE, CONFIG_FILE + ".corrotto")
-                except OSError:
-                    pass
-        return dict(DEFAULT_CONFIG)
+                shutil.copy(CONFIG_FILE, CONFIG_FILE + ".corrotto")
+            except OSError:
+                pass
+        return data
+
+    def _load_legacy(self) -> dict:
+        for path in _legacy_config_files():
+            try:
+                raw = _read_json(path)
+            except (OSError, ValueError):
+                continue
+            # Nella cartella di avvio può esserci il config.json di un altro programma
+            if isinstance(raw, dict) and isinstance(raw.get("dns_list"), list):
+                return _sanitize(raw)[0]
+        return copy.deepcopy(DEFAULT_CONFIG)
 
     def save(self):
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(self._data, f, indent=2, ensure_ascii=False)
+        self._write(self._data)
+
+    def _write(self, data: dict):
+        # Scrittura in due passi: un'interruzione non può lasciare il file a metà
+        tmp = CONFIG_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, CONFIG_FILE)
 
     # --------------------------------------------------------------------
     # Tema
 
     @property
     def theme(self) -> str:
-        return self._data.get("theme", "dark")
+        return self._data["theme"]
 
     @theme.setter
     def theme(self, value: str):
@@ -74,20 +142,26 @@ class ConfigManager:
 
     @property
     def dns_list(self) -> list:
-        return self._data.setdefault("dns_list", [])
+        return self._data["dns_list"]
+
+    def _set_dns_list(self, entries: list):
+        # Prima il file: se il salvataggio fallisce la lista in memoria resta invariata
+        data = {**self._data, "dns_list": entries}
+        self._write(data)
+        self._data = data
 
     def add_dns(self, entry: dict):
-        self.dns_list.append(entry)
-        self.save()
+        self._set_dns_list([*self.dns_list, entry])
 
     def update_dns(self, idx: int, entry: dict):
-        self.dns_list[idx] = entry
-        self.save()
+        entries = list(self.dns_list)
+        entries[idx] = entry
+        self._set_dns_list(entries)
 
     def remove_dns(self, idx: int):
-        self.dns_list.pop(idx)
-        self.save()
+        entries = list(self.dns_list)
+        del entries[idx]
+        self._set_dns_list(entries)
 
     def reset_dns_list(self):
-        self._data["dns_list"] = list(DEFAULT_DNS_LIST)
-        self.save()
+        self._set_dns_list(copy.deepcopy(DEFAULT_DNS_LIST))

@@ -2,7 +2,7 @@ import tkinter as tk
 import webbrowser
 
 AUTHOR = "Mizu"
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 GITHUB_LABEL = "Viozenium"
 GITHUB_URL = "https://github.com/Viozenium"
 
@@ -23,11 +23,10 @@ def show_info_window(parent, t: dict):
     muted = t["muted"]
     win = tk.Toplevel(parent)
     win.title("Info")
-    win.geometry("360x260")
+    win.geometry("360x290")
     win.resizable(False, False)
     win.configure(bg=bg)
     win.transient(parent)
-    win.grab_set()
 
     def close():
         win.grab_release()
@@ -96,4 +95,7 @@ def show_info_window(parent, t: dict):
         command=close,
     ).pack(pady=12)
 
+    # Su Linux il grab fallisce se la finestra non è ancora visibile
+    win.wait_visibility()
+    win.grab_set()
     return win

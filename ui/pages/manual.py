@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog
 
 from .base import BasePage
-from dns.backend import apply_dns, validate_ip
+from dns.backend import EMPTY, apply_dns, validate_servers
 
 HINTS = [
     ("Google", "8.8.8.8", "8.8.4.4"),
@@ -121,46 +121,39 @@ class ManualPage(BasePage):
     def _set_busy(self, busy: bool):
         self._apply_btn.configure(state="disabled" if busy else "normal")
 
-    def _apply(self):
+    def _read_servers(self) -> tuple | None:
+        """Indirizzi inseriti, oppure None (con messaggio d'errore) se non sono validi."""
         p = self._vars["primary"].get().strip()
         s = self._vars["secondary"].get().strip()
-        if not validate_ip(p):
-            messagebox.showerror("Errore", "DNS primario non valido.")
-            return
-        if not validate_ip(s, allow_empty=True):
-            messagebox.showerror("Errore", "DNS secondario non valido.")
-            return
+        error = validate_servers(p, s)
+        if error:
+            messagebox.showerror("Errore", error, parent=self)
+            return None
+        return p, s
 
-        def done(_result, error):
-            self._set_busy(False)
-            if error is None:
-                messagebox.showinfo(
-                    "Successo",
-                    f"DNS applicato!\n\nPrimario:    {p}\nSecondario: {s or '—'}",
-                )
-                if self.refresh_cb:
-                    self.refresh_cb()
-            elif isinstance(error, PermissionError):
-                messagebox.showerror("Permessi", "Esegui come Amministratore o con sudo.")
-            else:
-                messagebox.showerror("Errore", str(error))
-
-        self._set_busy(True)
-        self._run_bg(lambda: apply_dns(p, s), done)
+    def _apply(self):
+        servers = self._read_servers()
+        if servers is None:
+            return
+        p, s = servers
+        self._run_dns(
+            lambda: apply_dns(p, s),
+            f"DNS applicato!\n\nPrimario: {p}\nSecondario: {s or EMPTY}",
+        )
 
     def _save_to_list(self):
-        p = self._vars["primary"].get().strip()
-        s = self._vars["secondary"].get().strip()
-        if not validate_ip(p):
-            messagebox.showerror("Errore", "DNS primario non valido.")
+        servers = self._read_servers()
+        if servers is None:
             return
-        if not validate_ip(s, allow_empty=True):
-            messagebox.showerror("Errore", "DNS secondario non valido.")
-            return
+        p, s = servers
         name = simpledialog.askstring(
             "Nome DNS", "Inserisci un nome per questo DNS:", parent=self
         )
-        if not name:
+        if name is None:
             return
-        self.cfg.add_dns({"name": name.strip(), "primary": p, "secondary": s})
-        messagebox.showinfo("Salvato", f"DNS '{name}' aggiunto alla lista.")
+        name = name.strip()
+        if not name:
+            messagebox.showerror("Errore", "Il nome è obbligatorio.", parent=self)
+            return
+        self.cfg.add_dns({"name": name, "primary": p, "secondary": s})
+        messagebox.showinfo("Salvato", f"DNS '{name}' aggiunto alla lista.", parent=self)

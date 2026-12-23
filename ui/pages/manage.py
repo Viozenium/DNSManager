@@ -10,8 +10,9 @@ class ManagePage(BasePage):
         self._h1("Gestisci Lista DNS")
         self._sub("Aggiungi, modifica o rimuovi server DNS dalla configurazione")
         self._apply_style()
-        self._draw_tree()
+        # Prima i pulsanti: se lo spazio manca deve restringersi la tabella
         self._draw_buttons()
+        self._draw_tree()
 
     # --------------------------------------------------------------------
     # Stile Treeview
@@ -72,7 +73,7 @@ class ManagePage(BasePage):
         self._tree.delete(*self._tree.get_children())
         for e in self.cfg.dns_list:
             self._tree.insert(
-                "", "end", values=(e["name"], e["primary"], e.get("secondary", ""))
+                "", "end", values=(e["name"], e["primary"], e["secondary"])
             )
 
     # --------------------------------------------------------------------
@@ -80,7 +81,7 @@ class ManagePage(BasePage):
 
     def _draw_buttons(self):
         bf = tk.Frame(self, bg=self.t["bg"])
-        bf.pack(fill="x", padx=30, pady=10)
+        bf.pack(side="bottom", fill="x", padx=30, pady=10)
         self._btn(bf, "Aggiungi", self._add).pack(side="left", padx=(0, 8))
         self._btn(bf, "Modifica", self._edit, style="secondary").pack(
             side="left", padx=(0, 8)
@@ -103,9 +104,8 @@ class ManagePage(BasePage):
             messagebox.showwarning("Attenzione", "Seleziona un DNS da modificare.")
             return
         idx = self._tree.index(sel[0])
-        vals = self._tree.item(sel[0])["values"]
-        existing = {"name": vals[0], "primary": vals[1], "secondary": vals[2]}
-        d = DNSDialog(self, "Modifica DNS", self.t, existing)
+        # Dalla config e non dalla tabella, che converte in numeri i nomi come "007"
+        d = DNSDialog(self, "Modifica DNS", self.t, self.cfg.dns_list[idx])
         self.wait_window(d)
         if d.result:
             self.cfg.update_dns(idx, d.result)
@@ -117,7 +117,7 @@ class ManagePage(BasePage):
             messagebox.showwarning("Attenzione", "Seleziona un DNS da rimuovere.")
             return
         idx = self._tree.index(sel[0])
-        name = self._tree.item(sel[0])["values"][0]
+        name = self.cfg.dns_list[idx]["name"]
         if messagebox.askyesno("Conferma", f"Rimuovere '{name}'?"):
             self.cfg.remove_dns(idx)
             self._refresh_tree()

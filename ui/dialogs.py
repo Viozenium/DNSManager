@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import messagebox
-from dns.backend import validate_ip
+from dns.backend import validate_servers
 
 FONT = "Segoe UI"
 
@@ -15,7 +15,6 @@ class DNSDialog(tk.Toplevel):
         self.resizable(False, False)
         self.geometry("420x420")
         self.transient(parent)
-        self.grab_set()
 
         tk.Label(
             self, text=title, bg=t["bg"], fg=t["fg"], font=(FONT, 14, "bold")
@@ -69,6 +68,10 @@ class DNSDialog(tk.Toplevel):
             command=self.destroy,
         ).pack(side="left", padx=6)
 
+        # Su Linux il grab fallisce se la finestra non è ancora visibile
+        self.wait_visibility()
+        self.grab_set()
+
     def _save(self):
         name = self.vars["name"].get().strip()
         primary = self.vars["primary"].get().strip()
@@ -76,11 +79,9 @@ class DNSDialog(tk.Toplevel):
         if not name:
             messagebox.showerror("Errore", "Il nome è obbligatorio.", parent=self)
             return
-        if not validate_ip(primary):
-            messagebox.showerror("Errore", "DNS primario non valido.", parent=self)
-            return
-        if not validate_ip(secondary, allow_empty=True):
-            messagebox.showerror("Errore", "DNS secondario non valido.", parent=self)
+        error = validate_servers(primary, secondary)
+        if error:
+            messagebox.showerror("Errore", error, parent=self)
             return
         self.result = {"name": name, "primary": primary, "secondary": secondary}
         self.destroy()
