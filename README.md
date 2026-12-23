@@ -15,7 +15,7 @@ L'applicazione utilizza una GUI realizzata con Tkinter per consentire all'utente
 - Ripristinare i DNS automatici (DHCP) con un singolo pulsante.
 - Cambiare l'aspetto dell'app tra tre temi (Chiaro, Scuro, Viola) con effetto immediato.
 
-Il modulo `dns/backend.py` gestisce tutta la logica di sistema (lettura e scrittura DNS) in modo separato dalla UI, con supporto nativo per `netsh` (Windows), `/etc/resolv.conf` (Linux) e `networksetup` (macOS).
+Il modulo `dns/backend.py` gestisce tutta la logica di sistema (lettura e scrittura DNS) in modo separato dalla UI, con supporto nativo per `netsh` (Windows), NetworkManager / systemd-resolved / `/etc/resolv.conf` (Linux) e `networksetup` (macOS).
 
 ### Funzionalità principali
 
@@ -36,15 +36,20 @@ dns_manager/
 ├── main.py               # punto di ingresso
 ├── themes.py             # palette colori dei 3 temi
 ├── pyproject.toml        # metadati e tool config
-├── config.json           # generato automaticamente al primo avvio
+├── main.spec             # build dell'eseguibile Windows (PyInstaller)
+├── assets/
+│   ├── icon.ico          # icona dell'eseguibile e della finestra (Windows)
+│   └── icon.png          # icona della finestra (Linux / macOS)
 ├── config/
 │   └── manager.py        # lettura/scrittura config.json
 ├── dns/
-│   └── backend.py        # logica di sistema (lettura e applicazione DNS)
+│   ├── backend.py        # logica di sistema (lettura e applicazione DNS)
+│   └── win_adapters.py   # lettura schede di rete Windows (API native)
 └── ui/
     ├── app.py             # finestra principale e routing
     ├── sidebar.py         # componente navigazione laterale
     ├── dialogs.py         # finestra modale aggiunta / modifica DNS
+    ├── info.py            # finestra informazioni e versione
     └── pages/
         ├── base.py        # classe base con helper UI condivisi
         ├── apply.py       # pagina selezione e applicazione DNS
@@ -73,10 +78,11 @@ sudo python main.py
 
 ### Note
 
-- Su **Windows** le modifiche vengono applicate a tutte le interfacce di rete attive tramite `netsh`.
-- Su **Linux** viene riscritto `/etc/resolv.conf`.
+- Su **Windows** le modifiche vengono applicate, tramite `netsh`, alle schede attive collegate a Internet. Le schede virtuali (Hyper-V, WSL) senza gateway e le VPN non vengono toccate.
+- Su **Linux** si usa NetworkManager o systemd-resolved se presenti; altrimenti viene modificato `/etc/resolv.conf`, salvando prima una copia per il ripristino.
 - Su **macOS** vengono aggiornati tutti i servizi di rete tramite `networksetup`.
-- Il `config.json` viene creato automaticamente al primo avvio con una lista DNS predefinita. Può essere modificato anche manualmente.
+- Su **Windows** e **Linux**, per i provider noti viene impostato anche il DNS IPv6 corrispondente. Per gli altri, su Windows l'app avvisa se la rete fornisce un DNS IPv6 che potrebbe essere usato al posto di quello scelto.
+- Il `config.json` viene creato automaticamente al primo avvio con una lista DNS predefinita, in `%APPDATA%/DNSManager` (Windows), `~/.config/DNSManager` (Linux) o `~/Library/Application Support/DNSManager` (macOS). Può essere modificato anche manualmente.
 
 ---
 
@@ -128,6 +134,24 @@ sudo python main.py
 ---
 
 ## Changelog
+
+### v1.0.5
+- Fix: su Windows non si aprono più finestre di PowerShell / netsh durante la lettura e il cambio dei DNS; la lettura usa le API di sistema ed è immediata
+- Nuova icona dell'app; l'eseguibile Windows ora si chiama `DNS Manager.exe`
+- L'eseguibile Windows chiede da solo i permessi di amministratore all'avvio
+- Fix: su Windows i DNS venivano applicati anche alle schede virtuali (Hyper-V, WSL) e alle VPN
+- Fix: il DNS IPv6 del router poteva essere usato al posto di quello scelto; ora viene impostato anche l'IPv6 dei provider noti, altrimenti su Windows l'app avvisa
+- Fix: su Linux il ripristino lasciava il sistema senza DNS; aggiunto il supporto a NetworkManager e systemd-resolved
+- Fix: su macOS l'applicazione si fermava al primo servizio non riuscito e il ripristino ignorava gli errori
+- Fix: il messaggio sui permessi di amministratore ora compare anche su Windows e macOS
+- Fix: i successi parziali vengono segnalati come avvisi e non più come errori
+- Fix: l'interfaccia non si blocca più durante la lettura dei DNS, e l'esito di un'operazione viene mostrato anche cambiando pagina
+- Fix: l'app non si avviava se era installato il pacchetto `dnspython`
+- Fix: l'app non si avviava con un `config.json` valido ma con struttura errata; accettati anche i file con BOM
+- Fix: "Ripristina Predefiniti" poteva mantenere le modifiche fatte alla lista
+- Fix: la lista DNS salvata dalle versioni fino alla 1.0.3 viene recuperata al primo avvio
+- Fix: i nomi numerici (es. `007`) venivano alterati in modifica; rifiutati i nomi vuoti e gli indirizzi non utilizzabili come DNS
+- Fix: layout alla dimensione minima della finestra e scorrimento della lista con touchpad, macOS e Linux
 
 ### v1.0.4
 - Fix: su macOS, una chiamata errata (`.lstrip()` su un oggetto `CompletedProcess`) causava un `AttributeError` ad ogni applicazione DNS
